@@ -351,17 +351,17 @@ export default function LiveInboxPage() {
                     <button
                       onClick={() => toggleMode("HUMAN_HANDOFF")}
                       disabled={modeBusy}
-                      className="rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                      className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-60 px-3.5 text-xs font-semibold text-amber-200 transition"
                     >
-                      {modeBusy ? "جاري التحويل..." : "Take Over (استلام المحادثة)"}
+                      {modeBusy ? "جاري التحويل..." : "Take Over · استلام"}
                     </button>
                   ) : (
                     <button
                       onClick={() => toggleMode("AI_ACTIVE")}
                       disabled={modeBusy}
-                      className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                      className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-60 px-3.5 text-xs font-semibold text-emerald-200 transition"
                     >
-                      {modeBusy ? "جاري التفعيل..." : "Resume AI (تشغيل البوت)"}
+                      {modeBusy ? "جاري التفعيل..." : "Resume AI · تشغيل البوت"}
                     </button>
                   )}
                   <button
@@ -370,14 +370,14 @@ export default function LiveInboxPage() {
                       setMessages([]);
                     }}
                     title="إغلاق العرض"
-                    className="rounded-lg border border-slate-700 bg-slate-800 hover:border-slate-500 px-3 py-1.5 text-xs text-slate-200 transition"
+                    className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-slate-600/70 bg-slate-800/80 hover:bg-slate-700/80 px-3 text-xs font-medium text-slate-200 transition"
                   >
                     إغلاق ✕
                   </button>
                   <button
                     onClick={deleteSelectedConversation}
                     title="حذف المحادثة نهائياً"
-                    className="rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 text-xs text-red-300 transition"
+                    className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/10 hover:bg-rose-500/25 px-3 text-xs font-medium text-rose-300 hover:text-rose-200 transition"
                   >
                     حذف
                   </button>
