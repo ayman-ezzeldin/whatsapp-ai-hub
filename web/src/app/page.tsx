@@ -100,6 +100,21 @@ export default function HomePage() {
           للموظفين والأدمن.
         </p>
 
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Link
+            href="/inbox"
+            className="rounded-xl bg-sky-600 hover:bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white transition"
+          >
+            📥 فتح Live Inbox (للموظف)
+          </Link>
+          <Link
+            href="/chat"
+            className="rounded-xl border border-slate-700 bg-slate-800 hover:border-emerald-400/60 px-5 py-2.5 text-sm font-semibold text-slate-100 transition"
+          >
+            💬 فتح شات العميل (/chat)
+          </Link>
+        </div>
+
         <div className="mt-6 rounded-xl border border-slate-800 bg-slate-950/70 p-4 font-mono text-sm" dir="ltr">
           <p className="text-slate-400 text-xs mb-2">GET {apiUrl}/health</p>
           {health ? (

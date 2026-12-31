@@ -11,7 +11,7 @@ export class HealthController {
     return {
       status: 'ok',
       service: 'whatsapp-ai-hub-api',
-      step: 2,
+      step: 3,
       dbConnected: res.rows[0]?.ok === 1,
       timestamp: new Date().toISOString(),
     };

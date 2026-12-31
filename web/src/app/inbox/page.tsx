@@ -1,0 +1,346 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { io, type Socket } from "socket.io-client";
+
+type Conversation = {
+  id: string;
+  channel: "whatsapp" | "web";
+  external_id: string;
+  customer_name: string;
+  mode: "AI_ACTIVE" | "HUMAN_HANDOFF";
+  unread_count: number;
+  last_message_at: string;
+  last_message_body?: string | null;
+};
+
+type Message = {
+  id: number;
+  conversation_id: string;
+  sender: "customer" | "ai" | "agent" | "system";
+  body: string;
+  created_at: string;
+};
+
+export default function LiveInboxPage() {
+  const router = useRouter();
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
+
+  const [token, setToken] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
+  const [modeBusy, setModeBusy] = useState(false);
+  const [alert, setAlert] = useState<string | null>(null);
+
+  const selectedIdRef = useRef<string | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  selectedIdRef.current = selectedId;
+
+  useEffect(() => {
+    const savedToken = localStorage.getItem("hub_token");
+    if (!savedToken) {
+      router.push("/login");
+      return;
+    }
+    setToken(savedToken);
+
+    fetch(`${apiUrl}/inbox/conversations`, {
+      headers: { Authorization: `Bearer ${savedToken}` },
+    })
+      .then((res) => {
+        if (res.status === 401) {
+          localStorage.removeItem("hub_token");
+          router.push("/login");
+          return null;
+        }
+        return res.json();
+      })
+      .then((data: { conversations: Conversation[] } | null) => {
+        if (!data) return;
+        setConversations(data.conversations);
+        if (data.conversations.length > 0 && !selectedIdRef.current) {
+          setSelectedId(data.conversations[0].id);
+        }
+      });
+
+    const socket: Socket = io(apiUrl);
+    socket.on("connect", () => {
+      socket.emit("join:inbox");
+    });
+
+    socket.on("conversation:updated", (updated: Conversation) => {
+      setConversations((prev) => {
+        const rest = prev.filter((c) => c.id !== updated.id);
+        return [updated, ...rest];
+      });
+    });
+
+    socket.on("message:new", (msg: Message) => {
+      if (msg.conversation_id === selectedIdRef.current) {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      }
+    });
+
+    socket.on("mode:changed", (p: { conversationId: string; mode: "AI_ACTIVE" | "HUMAN_HANDOFF" }) => {
+      setConversations((prev) =>
+        prev.map((c) => (c.id === p.conversationId ? { ...c, mode: p.mode } : c))
+      );
+    });
+
+    socket.on("handoff:alert", (p: { conversationId: string; customerName: string; reason: string }) => {
+      setAlert(`🔔 طلب تحويل بشري من ${p.customerName}: ${p.reason}`);
+    });
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [apiUrl, router]);
+
+  useEffect(() => {
+    if (!selectedId || !token) return;
+    fetch(`${apiUrl}/inbox/conversations/${selectedId}/messages`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => r.json())
+      .then((data: { messages: Message[] }) => setMessages(data.messages ?? []));
+  }, [apiUrl, selectedId, token]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const selectedConv = conversations.find((c) => c.id === selectedId) ?? null;
+
+  async function toggleMode(mode: "AI_ACTIVE" | "HUMAN_HANDOFF") {
+    if (!selectedConv || !token || modeBusy) return;
+    setModeBusy(true);
+    try {
+      const res = await fetch(`${apiUrl}/inbox/conversations/${selectedConv.id}/mode`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ mode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+
+      // تحديث فوري للحالة من استجابة HTTP (بدون الاعتماد على WebSocket لوحده!)
+      if (data.conversation) {
+        setConversations((prev) =>
+          prev.map((c) => (c.id === data.conversation.id ? { ...c, ...data.conversation } : c))
+        );
+      } else {
+        setConversations((prev) =>
+          prev.map((c) => (c.id === selectedConv.id ? { ...c, mode } : c))
+        );
+      }
+    } catch (err) {
+      setAlert(`تعذّر تغيير حالة المحادثة: ${err instanceof Error ? err.message : "خطأ غير معروف"}`);
+    } finally {
+      setModeBusy(false);
+    }
+  }
+
+  async function sendReply(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedConv || !token || !reply.trim() || sending) return;
+    setSending(true);
+    const body = reply.trim();
+    setReply("");
+    try {
+      await fetch(`${apiUrl}/inbox/conversations/${selectedConv.id}/reply`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ body }),
+      });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="h-screen flex flex-col bg-[#0b0f19] text-slate-100">
+      <header className="px-5 py-3 border-b border-slate-800 bg-slate-950 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="text-sm font-bold text-white hover:text-sky-300">
+            WhatsApp &amp; Web AI Hub
+          </Link>
+          <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] text-emerald-300">
+            Live Inbox · WebSockets
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/chat"
+            target="_blank"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 hover:border-sky-400"
+          >
+            فتح شات العميل ↗
+          </Link>
+        </div>
+      </header>
+
+      {alert && (
+        <div className="px-5 py-2 bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs flex items-center justify-between">
+          <span>{alert}</span>
+          <button onClick={() => setAlert(null)} className="text-amber-300 hover:underline">
+            إغلاق
+          </button>
+        </div>
+      )}
+
+      <div className="flex-1 grid grid-cols-1 md:grid-cols-[340px_1fr] overflow-hidden">
+        {/* Conversations sidebar */}
+        <aside className="border-l border-slate-800 bg-slate-900/60 overflow-y-auto">
+          <div className="p-3 border-b border-slate-800 text-xs font-semibold text-slate-400">
+            المحادثات ({conversations.length})
+          </div>
+          {conversations.length === 0 ? (
+            <p className="p-4 text-xs text-slate-500">
+              لا توجد محادثات بعد. افتح صفحة <strong>/chat</strong> وابعت رسالة للتجربة!
+            </p>
+          ) : (
+            conversations.map((c) => {
+              const active = c.id === selectedId;
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedId(c.id)}
+                  className={`w-full text-right p-3.5 border-b border-slate-800/80 transition ${
+                    active ? "bg-slate-800/90" : "hover:bg-slate-800/40"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-sm text-white truncate">
+                      {c.customer_name}
+                    </span>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                        c.mode === "HUMAN_HANDOFF"
+                          ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                          : "bg-sky-500/15 text-sky-300 border-sky-500/40"
+                      }`}
+                    >
+                      {c.mode === "HUMAN_HANDOFF" ? "موظف" : "AI"}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
+                    <span className="truncate">{c.last_message_body || "—"}</span>
+                    <span className="text-[10px] shrink-0 uppercase">
+                      {c.channel === "whatsapp" ? "WA" : "WEB"}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </aside>
+
+        {/* Active thread */}
+        <section className="flex flex-col overflow-hidden">
+          {!selectedConv ? (
+            <div className="flex-1 flex items-center justify-center text-slate-500 text-sm">
+              اختر محادثة من القائمة لمتابعتها والرد عليها.
+            </div>
+          ) : (
+            <>
+              <div className="px-5 py-3 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-bold text-white text-sm">{selectedConv.customer_name}</h2>
+                  <p className="text-[11px] text-slate-400" dir="ltr">
+                    {selectedConv.channel.toUpperCase()} · {selectedConv.external_id}
+                  </p>
+                </div>
+                {selectedConv.mode === "AI_ACTIVE" ? (
+                  <button
+                    onClick={() => toggleMode("HUMAN_HANDOFF")}
+                    disabled={modeBusy}
+                    className="rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                  >
+                    {modeBusy ? "جاري التحويل..." : "Take Over (استلام المحادثة)"}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => toggleMode("AI_ACTIVE")}
+                    disabled={modeBusy}
+                    className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                  >
+                    {modeBusy ? "جاري التفعيل..." : "Resume AI (تشغيل البوت)"}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                {messages.map((m) => {
+                  if (m.sender === "system") {
+                    return (
+                      <div key={m.id} className="text-center">
+                        <span className="inline-block rounded-full bg-slate-800 border border-slate-700 px-3 py-1 text-[11px] text-slate-300">
+                          {m.body}
+                        </span>
+                      </div>
+                    );
+                  }
+                  const isCustomer = m.sender === "customer";
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex ${isCustomer ? "justify-start" : "justify-end"}`}
+                    >
+                      <div
+                        className={`max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
+                          isCustomer
+                            ? "bg-slate-800 border border-slate-700 text-white rounded-br-sm"
+                            : m.sender === "agent"
+                            ? "bg-emerald-700 text-white rounded-bl-sm"
+                            : "bg-sky-700/80 text-white rounded-bl-sm"
+                        }`}
+                      >
+                        <div className="text-[10px] opacity-80 mb-1">
+                          {m.sender === "customer"
+                            ? "العميل"
+                            : m.sender === "agent"
+                            ? "👤 رد الموظف"
+                            : "🤖 رد الـ AI"}
+                        </div>
+                        {m.body}
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={endRef} />
+              </div>
+
+              <form onSubmit={sendReply} className="p-3 border-t border-slate-800 bg-slate-950/60 flex gap-2">
+                <input
+                  type="text"
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  placeholder="اكتب رد الموظف (سيصل للعميل فوراً ويوقف البوت تلقائياً)..."
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                />
+                <button
+                  type="submit"
+                  disabled={sending}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-5 py-2.5 text-sm font-semibold text-white"
+                >
+                  إرسال رد
+                </button>
+              </form>
+            </>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
