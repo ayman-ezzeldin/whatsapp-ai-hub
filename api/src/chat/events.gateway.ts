@@ -51,4 +51,8 @@ export class EventsGateway {
     this.server.to(`conv:${conversationId}`).emit('mode:changed', { conversationId, mode });
     this.server.to('inbox').emit('mode:changed', { conversationId, mode });
   }
+
+  emitConversationDeleted(conversationId: string) {
+    this.server.to('inbox').emit('conversation:deleted', { conversationId });
+  }
 }

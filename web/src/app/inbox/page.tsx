@@ -36,6 +36,8 @@ export default function LiveInboxPage() {
   const [sending, setSending] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "whatsapp" | "web" | "handoff">("all");
 
   const selectedIdRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -96,6 +98,14 @@ export default function LiveInboxPage() {
       setAlert(`🔔 طلب تحويل بشري من ${p.customerName}: ${p.reason}`);
     });
 
+    socket.on("conversation:deleted", (p: { conversationId: string }) => {
+      setConversations((prev) => prev.filter((c) => c.id !== p.conversationId));
+      if (selectedIdRef.current === p.conversationId) {
+        setSelectedId(null);
+        setMessages([]);
+      }
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -115,6 +125,39 @@ export default function LiveInboxPage() {
   }, [messages]);
 
   const selectedConv = conversations.find((c) => c.id === selectedId) ?? null;
+
+  const filteredConversations = conversations.filter((c) => {
+    if (filter === "whatsapp" && c.channel !== "whatsapp") return false;
+    if (filter === "web" && c.channel !== "web") return false;
+    if (filter === "handoff" && c.mode !== "HUMAN_HANDOFF") return false;
+
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.customer_name.toLowerCase().includes(q) ||
+      c.external_id.toLowerCase().includes(q) ||
+      (c.last_message_body ?? "").toLowerCase().includes(q)
+    );
+  });
+
+  async function deleteSelectedConversation() {
+    if (!selectedConv || !token) return;
+    if (!window.confirm(`هل أنت متأكد من حذف محادثة "${selectedConv.customer_name}" نهائياً؟`)) {
+      return;
+    }
+    try {
+      const res = await fetch(`${apiUrl}/inbox/conversations/${selectedConv.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setConversations((prev) => prev.filter((c) => c.id !== selectedConv.id));
+      setSelectedId(null);
+      setMessages([]);
+    } catch (err) {
+      setAlert(`تعذّر حذف المحادثة: ${err instanceof Error ? err.message : "خطأ"}`);
+    }
+  }
 
   async function toggleMode(mode: "AI_ACTIVE" | "HUMAN_HANDOFF") {
     if (!selectedConv || !token || modeBusy) return;
@@ -201,49 +244,91 @@ export default function LiveInboxPage() {
 
       <div className="flex-1 grid grid-cols-1 md:grid-cols-[340px_1fr] overflow-hidden">
         {/* Conversations sidebar */}
-        <aside className="border-l border-slate-800 bg-slate-900/60 overflow-y-auto">
-          <div className="p-3 border-b border-slate-800 text-xs font-semibold text-slate-400">
-            المحادثات ({conversations.length})
-          </div>
-          {conversations.length === 0 ? (
-            <p className="p-4 text-xs text-slate-500">
-              لا توجد محادثات بعد. افتح صفحة <strong>/chat</strong> وابعت رسالة للتجربة!
-            </p>
-          ) : (
-            conversations.map((c) => {
-              const active = c.id === selectedId;
-              return (
+        <aside className="border-l border-slate-800 bg-slate-900/60 flex flex-col overflow-hidden">
+          <div className="p-3 border-b border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
+              <span>المحادثات ({filteredConversations.length} / {conversations.length})</span>
+              {search && (
                 <button
-                  key={c.id}
-                  onClick={() => setSelectedId(c.id)}
-                  className={`w-full text-right p-3.5 border-b border-slate-800/80 transition ${
-                    active ? "bg-slate-800/90" : "hover:bg-slate-800/40"
+                  onClick={() => setSearch("")}
+                  className="text-[11px] text-sky-400 hover:underline"
+                >
+                  مسح البحث
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="🔍 ابحث بالاسم أو الرقم أو نص الرسالة..."
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-sky-500"
+            />
+            <div className="flex gap-1.5 flex-wrap">
+              {[
+                { id: "all", label: "الكل" },
+                { id: "whatsapp", label: "WA" },
+                { id: "web", label: "WEB" },
+                { id: "handoff", label: "موظف" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setFilter(tab.id as "all" | "whatsapp" | "web" | "handoff")}
+                  className={`px-2.5 py-1 rounded-full text-[11px] border transition ${
+                    filter === tab.id
+                      ? "bg-sky-600 text-white border-sky-500"
+                      : "bg-slate-950 text-slate-400 border-slate-800 hover:text-white"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm text-white truncate">
-                      {c.customer_name}
-                    </span>
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded-full border ${
-                        c.mode === "HUMAN_HANDOFF"
-                          ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                          : "bg-sky-500/15 text-sky-300 border-sky-500/40"
-                      }`}
-                    >
-                      {c.mode === "HUMAN_HANDOFF" ? "موظف" : "AI"}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
-                    <span className="truncate">{c.last_message_body || "—"}</span>
-                    <span className="text-[10px] shrink-0 uppercase">
-                      {c.channel === "whatsapp" ? "WA" : "WEB"}
-                    </span>
-                  </div>
+                  {tab.label}
                 </button>
-              );
-            })
-          )}
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {filteredConversations.length === 0 ? (
+              <p className="p-4 text-xs text-slate-500">
+                {conversations.length === 0
+                  ? "لا توجد محادثات بعد. افتح صفحة /chat وابعت رسالة للتجربة!"
+                  : "لا توجد محادثات مطابقة للبحث أو الفلتر."}
+              </p>
+            ) : (
+              filteredConversations.map((c) => {
+                const active = c.id === selectedId;
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setSelectedId(c.id)}
+                    className={`w-full text-right p-3.5 border-b border-slate-800/80 transition ${
+                      active ? "bg-slate-800/90" : "hover:bg-slate-800/40"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-sm text-white truncate">
+                        {c.customer_name}
+                      </span>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                          c.mode === "HUMAN_HANDOFF"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                            : "bg-sky-500/15 text-sky-300 border-sky-500/40"
+                        }`}
+                      >
+                        {c.mode === "HUMAN_HANDOFF" ? "موظف" : "AI"}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
+                      <span className="truncate">{c.last_message_body || "—"}</span>
+                      <span className="text-[10px] shrink-0 uppercase">
+                        {c.channel === "whatsapp" ? "WA" : "WEB"}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </aside>
 
         {/* Active thread */}
@@ -261,23 +346,42 @@ export default function LiveInboxPage() {
                     {selectedConv.channel.toUpperCase()} · {selectedConv.external_id}
                   </p>
                 </div>
-                {selectedConv.mode === "AI_ACTIVE" ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  {selectedConv.mode === "AI_ACTIVE" ? (
+                    <button
+                      onClick={() => toggleMode("HUMAN_HANDOFF")}
+                      disabled={modeBusy}
+                      className="rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                    >
+                      {modeBusy ? "جاري التحويل..." : "Take Over (استلام المحادثة)"}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => toggleMode("AI_ACTIVE")}
+                      disabled={modeBusy}
+                      className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                    >
+                      {modeBusy ? "جاري التفعيل..." : "Resume AI (تشغيل البوت)"}
+                    </button>
+                  )}
                   <button
-                    onClick={() => toggleMode("HUMAN_HANDOFF")}
-                    disabled={modeBusy}
-                    className="rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                    onClick={() => {
+                      setSelectedId(null);
+                      setMessages([]);
+                    }}
+                    title="إغلاق العرض"
+                    className="rounded-lg border border-slate-700 bg-slate-800 hover:border-slate-500 px-3 py-1.5 text-xs text-slate-200 transition"
                   >
-                    {modeBusy ? "جاري التحويل..." : "Take Over (استلام المحادثة)"}
+                    إغلاق ✕
                   </button>
-                ) : (
                   <button
-                    onClick={() => toggleMode("AI_ACTIVE")}
-                    disabled={modeBusy}
-                    className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-1.5 text-xs font-semibold text-white transition"
+                    onClick={deleteSelectedConversation}
+                    title="حذف المحادثة نهائياً"
+                    className="rounded-lg border border-red-500/35 bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 text-xs text-red-300 transition"
                   >
-                    {modeBusy ? "جاري التفعيل..." : "Resume AI (تشغيل البوت)"}
+                    حذف
                   </button>
-                )}
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-5 space-y-3">

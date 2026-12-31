@@ -8,7 +8,8 @@ import { AppModule } from './app.module';
 dotenv.config({ path: resolve(__dirname, '../../.env') });
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody: true عشان نقدر نتحقق من توقيع Meta X-Hub-Signature-256
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.enableCors({ origin: true, credentials: true });
 
   const port = Number(process.env.API_PORT ?? 4000);

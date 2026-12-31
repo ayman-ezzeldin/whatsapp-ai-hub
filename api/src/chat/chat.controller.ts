@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   Param,
@@ -93,5 +94,11 @@ export class ChatController {
       throw new BadRequestException('mode must be AI_ACTIVE or HUMAN_HANDOFF');
     }
     return this.chat.setConversationMode(id, parsed.data.mode, req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('inbox/conversations/:id')
+  async deleteConversation(@Param('id') id: string) {
+    return this.chat.deleteConversation(id);
   }
 }

@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from '@google/genai';
 import { DbService } from '../db/db.service';
 import { EventsGateway } from './events.gateway';
+import { WhatsAppService } from '../whatsapp/whatsapp.service';
 
 export type Channel = 'whatsapp' | 'web';
 export type ConversationMode = 'AI_ACTIVE' | 'HUMAN_HANDOFF';
@@ -62,7 +63,8 @@ export class ChatService {
 
   constructor(
     @Inject(DbService) private readonly db: DbService,
-    @Inject(EventsGateway) private readonly events: EventsGateway
+    @Inject(EventsGateway) private readonly events: EventsGateway,
+    @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService
   ) {}
 
   private getAiClient(): GoogleGenAI | null {
@@ -210,6 +212,13 @@ export class ChatService {
     return { conversation: updated };
   }
 
+  async deleteConversation(conversationId: string) {
+    await this.getConversationById(conversationId);
+    await this.db.query('DELETE FROM conversations WHERE id = $1;', [conversationId]);
+    this.events.emitConversationDeleted(conversationId);
+    return { deleted: true, conversationId };
+  }
+
   async sendAgentReply(conversationId: string, agentUserId: number, body: string) {
     const conv = await this.getConversationById(conversationId);
 
@@ -229,6 +238,12 @@ export class ChatService {
     }
 
     const message = await this.insertMessage(conversationId, 'agent', body.trim());
+
+    // لو المحادثة جاية من واتساب -> ابعت رد الموظف فوراً على واتساب العميل!
+    if (conv.channel === 'whatsapp') {
+      await this.whatsapp.sendTextMessage(conv.external_id, body.trim());
+    }
+
     return { message };
   }
 
