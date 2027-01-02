@@ -226,6 +226,12 @@ export default function LiveInboxPage() {
         </div>
         <div className="flex items-center gap-2">
           <Link
+            href="/orders"
+            className="h-8 inline-flex items-center rounded-lg border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 text-xs text-emerald-200 transition"
+          >
+            📦 الطلبات
+          </Link>
+          <Link
             href="/analytics"
             className="h-8 inline-flex items-center rounded-lg border border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/20 px-3 text-xs text-sky-200 transition"
           >

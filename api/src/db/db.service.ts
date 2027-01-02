@@ -106,7 +106,21 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
       );
     `);
 
-    console.log('[DB] Schema verified (users, conversations, messages, knowledge_chunks, ai_usage_logs).');
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS orders (
+        id TEXT PRIMARY KEY,
+        conversation_id UUID REFERENCES conversations(id) ON DELETE SET NULL,
+        product_name TEXT NOT NULL,
+        quantity INTEGER NOT NULL DEFAULT 1,
+        customer_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        address TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'confirmed', 'cancelled')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    console.log('[DB] Schema verified (users, conversations, messages, knowledge_chunks, ai_usage_logs, orders).');
   }
 
   private async seedDefaultAdmin() {

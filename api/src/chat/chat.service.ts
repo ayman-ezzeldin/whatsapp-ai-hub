@@ -5,6 +5,7 @@ import { DbService } from '../db/db.service';
 import { EventsGateway } from './events.gateway';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
+import { OrdersService } from '../orders/orders.service';
 import type { TelegramService } from '../telegram/telegram.service';
 
 export type Channel = 'whatsapp' | 'web' | 'telegram';
@@ -38,7 +39,7 @@ export type MessageRow = {
 const HANDOFF_TOOL: FunctionDeclaration = {
   name: 'requestHumanHandoff',
   description:
-    'Transfers the conversation to a human support agent. Call this ONLY when: (1) the customer explicitly asks to talk to a human/agent/employee, (2) the customer is angry or asking for a refund/complaint approval, or (3) the customer has ALREADY provided their full order details (product, name, phone) to finalize an order. Do NOT call this just because the customer says "هكمل الطلب" or "هكمل معاك" or wants to start/continue ordering — help them collect the details first!',
+    'Transfers the conversation to a human support agent. Call this ONLY when: (1) the customer explicitly asks to talk to a human/agent/employee, OR (2) the customer is angry or asking for a refund/complaint approval. Do NOT call this when the customer wants to place or continue an order — use createOrder after collecting their details!',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -48,6 +49,38 @@ const HANDOFF_TOOL: FunctionDeclaration = {
       },
     },
     required: ['reason'],
+  },
+};
+
+const CREATE_ORDER_TOOL: FunctionDeclaration = {
+  name: 'createOrder',
+  description:
+    'Saves a real customer order into PostgreSQL and alerts the store admin. Call this ONLY after the customer has explicitly provided ALL four items: (1) productName & quantity, (2) real customerName, (3) real phone number, and (4) delivery address/city.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      productName: {
+        type: Type.STRING,
+        description: 'Product name from the knowledge base',
+      },
+      quantity: {
+        type: Type.NUMBER,
+        description: 'Quantity requested (integer >= 1)',
+      },
+      customerName: {
+        type: Type.STRING,
+        description: 'Real customer name typed by the customer',
+      },
+      phone: {
+        type: Type.STRING,
+        description: 'Real phone number typed by the customer',
+      },
+      address: {
+        type: Type.STRING,
+        description: 'Delivery city/address typed by the customer',
+      },
+    },
+    required: ['productName', 'quantity', 'customerName', 'phone', 'address'],
   },
 };
 
@@ -72,9 +105,11 @@ You are a friendly bilingual customer support & sales assistant for our company 
 - Reply in the same language the customer uses (Egyptian Arabic if Arabic/Franco, English if English).
 - Keep replies concise, helpful, and plain text (do NOT use **markdown** asterisks).
 - Whenever the customer asks about products, prices, shipping, warranty, returns, payment methods, branches, working hours, or policies, call searchKnowledgeBase FIRST and answer strictly from the returned matches!
-- If the customer says they want to continue with the bot or place/continue an order (e.g. "تمام هكمل الطلب", "هكمل معاك", "عاوز أطلب"), DO NOT transfer immediately! Stay with them warmly and collect their order details one step at a time: (1) which product & quantity, (2) customer name, (3) phone number, (4) delivery address/city.
-- Never falsely claim an order is finalized/shipped ("تم تسجيل وتأكيد طلبك نهائياً"). Once the customer provides product + name + phone, call requestHumanHandoff so a human agent can verify stock and confirm the order.
-- If the customer explicitly asks to speak with a human/employee/manager (e.g. "عاوز أكلم موظف", "حولني لحد", "talk to a human", "agent"), call requestHumanHandoff immediately!
+- If the customer wants to place or continue an order (e.g. "تمام هكمل الطلب", "هكمل معاك", "عاوز أطلب"), DO NOT transfer to a human agent! Stay with them warmly and collect these 4 details: (1) product & quantity, (2) customer name, (3) phone number, (4) delivery address/city.
+- Once the customer has explicitly given all 4 details, call createOrder to save the real order in the database. NEVER guess or invent customer name, phone, or address!
+- When createOrder returns success: true, share the returned order id (e.g. ORD-12345) and let the customer know their order is recorded and awaiting quick confirmation from the team.
+- If createOrder returns success: false, politely ask the customer for the missing detail mentioned in the error.
+- If the customer explicitly asks to speak with a human/employee/manager (e.g. "عاوز أكلم موظف", "حولني لحد", "talk to a human", "agent") or asks for a refund/complaint approval, call requestHumanHandoff immediately!
 - Note: Earlier messages may show a previous handoff — if you are now replying (AI mode was resumed), keep helping the customer normally instead of transferring again unless they ask again!
 `.trim();
 
@@ -87,6 +122,7 @@ export class ChatService {
     @Inject(EventsGateway) private readonly events: EventsGateway,
     @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService,
     @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
+    @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(ModuleRef) private readonly moduleRef: ModuleRef
   ) {}
 
@@ -331,7 +367,7 @@ export class ChatService {
       contents,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
-        tools: [{ functionDeclarations: [SEARCH_KB_TOOL, HANDOFF_TOOL] }],
+        tools: [{ functionDeclarations: [SEARCH_KB_TOOL, CREATE_ORDER_TOOL, HANDOFF_TOOL] }],
       },
     });
     const latencyMs = Date.now() - startTime;
@@ -363,6 +399,51 @@ export class ChatService {
               functionResponse: {
                 name: 'searchKnowledgeBase',
                 response: { result: kbResult },
+              },
+            },
+          ],
+        },
+      ];
+
+      const finalRes = await ai.models.generateContent({
+        model: this.model,
+        contents: followContents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+        },
+      });
+      const finalText = (finalRes.text ?? '').trim();
+      if (!finalText) return null;
+      return this.insertMessage(conv.id, 'ai', finalText);
+    }
+
+    if (call?.name === 'createOrder') {
+      const userMessagesText = allMsgs
+        .filter((m) => m.sender === 'customer')
+        .map((m) => m.body)
+        .join('\n');
+
+      const orderResult = await this.orders.createOrder({
+        conversationId: conv.id,
+        productName: String(call.args?.productName ?? ''),
+        quantity: Number(call.args?.quantity ?? 1),
+        customerName: String(call.args?.customerName ?? ''),
+        phone: String(call.args?.phone ?? ''),
+        address: String(call.args?.address ?? ''),
+        userMessagesText,
+      });
+
+      const modelContent = response.candidates?.[0]?.content;
+      const followContents: Content[] = [
+        ...contents,
+        ...(modelContent ? [modelContent] : []),
+        {
+          role: 'user',
+          parts: [
+            {
+              functionResponse: {
+                name: 'createOrder',
+                response: { result: orderResult },
               },
             },
           ],

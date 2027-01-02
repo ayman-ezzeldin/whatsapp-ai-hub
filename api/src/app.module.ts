@@ -3,6 +3,7 @@ import { DbModule } from './db/db.module';
 import { RedisModule } from './redis/redis.module';
 import { AuthModule } from './auth/auth.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
+import { OrdersModule } from './orders/orders.module';
 import { ChatModule } from './chat/chat.module';
 import { WhatsAppModule } from './whatsapp/whatsapp.module';
 import { TelegramModule } from './telegram/telegram.module';
@@ -15,6 +16,7 @@ import { HealthController } from './health.controller';
     RedisModule,
     AuthModule,
     KnowledgeModule,
+    OrdersModule,
     ChatModule,
     WhatsAppModule,
     TelegramModule,

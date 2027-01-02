@@ -119,14 +119,22 @@ export class TelegramService implements OnModuleInit, OnModuleDestroy {
     let mediaType = 'text';
 
     if (msg.text) {
-      if (msg.text.trim() === '/start') {
+      const trimmed = msg.text.trim();
+      if (trimmed === '/start') {
         await this.sendMessage(
           chatId,
           'أهلاً بيك! أنا المساعد الذكي لخدمة العملاء. ابعتلي سؤالك نص أو فويس نوت، ولو حابب تكلم موظف قولي "عاوز أكلم موظف".'
         );
         return;
       }
-      body = msg.text.trim();
+      if (trimmed === '/myid') {
+        await this.sendMessage(
+          chatId,
+          `Your Telegram Chat ID is: ${chatId}\nحطه في .env باسم ADMIN_TELEGRAM_CHAT_ID عشان توصلك إشعارات الطلبات فوراً!`
+        );
+        return;
+      }
+      body = trimmed;
     } else if (msg.voice?.file_id) {
       mediaType = 'audio';
       const audioBuffer = await this.downloadVoice(msg.voice.file_id);
