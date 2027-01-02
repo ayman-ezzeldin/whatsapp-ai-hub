@@ -28,6 +28,27 @@ type Summary = {
     avgLatencyMs: number;
     estimatedPaidCostUsd: number;
   };
+  quota: {
+    billingMode: "free" | "paid";
+    today: {
+      calls: number;
+      limit: number;
+      remaining: number;
+      percent: number;
+      tokens: number;
+    };
+    month: {
+      calls: number;
+      limit: number;
+      remaining: number;
+      percent: number;
+      tokens: number;
+      estimatedCostUsd: number;
+      budgetUsd: number;
+      remainingBudgetUsd: number;
+      budgetPercent: number;
+    };
+  };
   recentLogs: Array<{
     id: number;
     provider: string;
@@ -108,6 +129,113 @@ export default function AnalyticsPage() {
           <div className="text-sm text-slate-400">جاري تحميل الإحصائيات...</div>
         ) : (
           <>
+            {/* Quota & Remaining Limits */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white">
+                  متابعة الباقة والحدود المتبقية
+                </h2>
+                <span
+                  className={`rounded-full border px-3 py-0.5 text-[11px] font-semibold ${
+                    data.quota.billingMode === "free"
+                      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                      : "border-sky-400/40 bg-sky-500/15 text-sky-300"
+                  }`}
+                >
+                  {data.quota.billingMode === "free"
+                    ? "Free Tier · مجانية ($0)"
+                    : `Paid Plan · ميزانية $${data.quota.month.budgetUsd}/شهر`}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {/* Daily Requests */}
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium">الاستهلاك اليومي</span>
+                    <span className="font-mono text-slate-200" dir="ltr">
+                      {data.quota.today.calls} / {data.quota.today.limit}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        data.quota.today.percent >= 90
+                          ? "bg-rose-500"
+                          : data.quota.today.percent >= 70
+                          ? "bg-amber-400"
+                          : "bg-emerald-400"
+                      }`}
+                      style={{ width: `${Math.max(data.quota.today.calls > 0 ? 2 : 0, data.quota.today.percent)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>المتبقي اليوم: <strong className="text-white">{data.quota.today.remaining}</strong> طلب</span>
+                    <span dir="ltr">{data.quota.today.percent}%</span>
+                  </div>
+                </div>
+
+                {/* Monthly Requests */}
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium">الاستهلاك الشهري (طلبات)</span>
+                    <span className="font-mono text-slate-200" dir="ltr">
+                      {data.quota.month.calls.toLocaleString()} / {data.quota.month.limit.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        data.quota.month.percent >= 90
+                          ? "bg-rose-500"
+                          : data.quota.month.percent >= 70
+                          ? "bg-amber-400"
+                          : "bg-sky-400"
+                      }`}
+                      style={{ width: `${Math.max(data.quota.month.calls > 0 ? 2 : 0, data.quota.month.percent)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>المتبقي الشهر: <strong className="text-white">{data.quota.month.remaining.toLocaleString()}</strong> طلب</span>
+                    <span dir="ltr">{data.quota.month.percent}%</span>
+                  </div>
+                </div>
+
+                {/* Monthly Budget / Cost */}
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium">الميزانية الشهرية (تقديري)</span>
+                    <span className="font-mono text-slate-200" dir="ltr">
+                      ${data.quota.month.estimatedCostUsd} / ${data.quota.month.budgetUsd}
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        data.quota.month.budgetPercent >= 90
+                          ? "bg-rose-500"
+                          : data.quota.month.budgetPercent >= 70
+                          ? "bg-amber-400"
+                          : "bg-violet-400"
+                      }`}
+                      style={{ width: `${Math.max(data.quota.month.estimatedCostUsd > 0 ? 2 : 0, data.quota.month.budgetPercent)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>المتبقي: <strong className="text-white" dir="ltr">${data.quota.month.remainingBudgetUsd}</strong></span>
+                    <span dir="ltr">{data.quota.month.tokens.toLocaleString()} tokens</span>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                يمكنك تغيير الباقة والحدود لأي عميل عبر متغيرات{" "}
+                <code className="text-slate-300">AI_BILLING_MODE</code>,{" "}
+                <code className="text-slate-300">AI_DAILY_LIMIT</code>,{" "}
+                <code className="text-slate-300">AI_MONTHLY_CALL_LIMIT</code>,{" "}
+                <code className="text-slate-300">AI_MONTHLY_BUDGET_USD</code> في ملف <code className="text-slate-300">.env</code>.
+              </p>
+            </section>
+
             {/* KPI Cards */}
             <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">

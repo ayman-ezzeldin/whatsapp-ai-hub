@@ -6,7 +6,8 @@ export class AnalyticsService {
   constructor(@Inject(DbService) private readonly db: DbService) {}
 
   async getSummary() {
-    const [convStats, msgStats, kbStats, aiStats, recentLogs] = await Promise.all([
+    const [convStats, msgStats, kbStats, aiStats, todayStats, monthStats, recentLogs] =
+      await Promise.all([
       this.db.query<{
         total: string;
         whatsapp: string;
@@ -52,6 +53,30 @@ export class AnalyticsService {
         FROM ai_usage_logs;
       `),
       this.db.query<{
+        calls: string;
+        prompt_tokens: string;
+        completion_tokens: string;
+      }>(`
+        SELECT
+          COUNT(*) AS calls,
+          COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+          COALESCE(SUM(completion_tokens), 0) AS completion_tokens
+        FROM ai_usage_logs
+        WHERE created_at >= CURRENT_DATE;
+      `),
+      this.db.query<{
+        calls: string;
+        prompt_tokens: string;
+        completion_tokens: string;
+      }>(`
+        SELECT
+          COUNT(*) AS calls,
+          COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+          COALESCE(SUM(completion_tokens), 0) AS completion_tokens
+        FROM ai_usage_logs
+        WHERE created_at >= date_trunc('month', NOW());
+      `),
+      this.db.query<{
         id: number;
         provider: string;
         model: string;
@@ -70,9 +95,22 @@ export class AnalyticsService {
     const promptTokens = Number(aiStats.rows[0].prompt_tokens);
     const completionTokens = Number(aiStats.rows[0].completion_tokens);
     // تقدير تقريبي للتكلفة لو نقلت لخطة مدفوعة (~$0.10 / 1M input, ~$0.40 / 1M output لـ Flash Lite)
-    const estimatedPaidCostUsd = Number(
-      ((promptTokens / 1_000_000) * 0.1 + (completionTokens / 1_000_000) * 0.4).toFixed(6)
-    );
+    const calcCost = (p: number, c: number) =>
+      Number(((p / 1_000_000) * 0.1 + (c / 1_000_000) * 0.4).toFixed(6));
+
+    const todayCalls = Number(todayStats.rows[0].calls);
+    const todayPrompt = Number(todayStats.rows[0].prompt_tokens);
+    const todayCompletion = Number(todayStats.rows[0].completion_tokens);
+
+    const monthCalls = Number(monthStats.rows[0].calls);
+    const monthPrompt = Number(monthStats.rows[0].prompt_tokens);
+    const monthCompletion = Number(monthStats.rows[0].completion_tokens);
+    const monthEstimatedCostUsd = calcCost(monthPrompt, monthCompletion);
+
+    const billingMode = (process.env.AI_BILLING_MODE ?? 'free').toLowerCase() === 'paid' ? 'paid' : 'free';
+    const dailyCallLimit = Math.max(1, Number(process.env.AI_DAILY_LIMIT ?? 500));
+    const monthlyCallLimit = Math.max(1, Number(process.env.AI_MONTHLY_CALL_LIMIT ?? 15000));
+    const monthlyBudgetUsd = Math.max(0.01, Number(process.env.AI_MONTHLY_BUDGET_USD ?? 10));
 
     return {
       conversations: {
@@ -96,7 +134,28 @@ export class AnalyticsService {
         completionTokens,
         totalTokens: promptTokens + completionTokens,
         avgLatencyMs: Number(aiStats.rows[0].avg_latency_ms),
-        estimatedPaidCostUsd,
+        estimatedPaidCostUsd: calcCost(promptTokens, completionTokens),
+      },
+      quota: {
+        billingMode,
+        today: {
+          calls: todayCalls,
+          limit: dailyCallLimit,
+          remaining: Math.max(0, dailyCallLimit - todayCalls),
+          percent: Math.min(100, Number(((todayCalls / dailyCallLimit) * 100).toFixed(1))),
+          tokens: todayPrompt + todayCompletion,
+        },
+        month: {
+          calls: monthCalls,
+          limit: monthlyCallLimit,
+          remaining: Math.max(0, monthlyCallLimit - monthCalls),
+          percent: Math.min(100, Number(((monthCalls / monthlyCallLimit) * 100).toFixed(1))),
+          tokens: monthPrompt + monthCompletion,
+          estimatedCostUsd: monthEstimatedCostUsd,
+          budgetUsd: monthlyBudgetUsd,
+          remainingBudgetUsd: Math.max(0, Number((monthlyBudgetUsd - monthEstimatedCostUsd).toFixed(6))),
+          budgetPercent: Math.min(100, Number(((monthEstimatedCostUsd / monthlyBudgetUsd) * 100).toFixed(2))),
+        },
       },
       recentLogs: recentLogs.rows,
     };
