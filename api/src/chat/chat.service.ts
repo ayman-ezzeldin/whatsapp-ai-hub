@@ -3,9 +3,10 @@ import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from '@goog
 import { DbService } from '../db/db.service';
 import { EventsGateway } from './events.gateway';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { TelegramService } from '../telegram/telegram.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
 
-export type Channel = 'whatsapp' | 'web';
+export type Channel = 'whatsapp' | 'web' | 'telegram';
 export type ConversationMode = 'AI_ACTIVE' | 'HUMAN_HANDOFF';
 export type MessageSender = 'customer' | 'ai' | 'agent' | 'system';
 
@@ -83,6 +84,7 @@ export class ChatService {
     @Inject(DbService) private readonly db: DbService,
     @Inject(EventsGateway) private readonly events: EventsGateway,
     @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService,
+    @Inject(TelegramService) private readonly telegram: TelegramService,
     @Inject(KnowledgeService) private readonly knowledge: KnowledgeService
   ) {}
 
@@ -258,9 +260,11 @@ export class ChatService {
 
     const message = await this.insertMessage(conversationId, 'agent', body.trim());
 
-    // لو المحادثة جاية من واتساب -> ابعت رد الموظف فوراً على واتساب العميل!
+    // لو المحادثة جاية من واتساب أو تليجرام -> ابعت رد الموظف فوراً للعميل!
     if (conv.channel === 'whatsapp') {
       await this.whatsapp.sendTextMessage(conv.external_id, body.trim());
+    } else if (conv.channel === 'telegram') {
+      await this.telegram.sendMessage(conv.external_id, body.trim());
     }
 
     return { message };

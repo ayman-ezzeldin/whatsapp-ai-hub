@@ -47,7 +47,7 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS conversations (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'web')),
+        channel TEXT NOT NULL CHECK (channel IN ('whatsapp', 'web', 'telegram')),
         external_id TEXT NOT NULL,
         customer_name TEXT NOT NULL DEFAULT 'عميل جديد',
         mode TEXT NOT NULL DEFAULT 'AI_ACTIVE' CHECK (mode IN ('AI_ACTIVE', 'HUMAN_HANDOFF')),
@@ -57,6 +57,13 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         UNIQUE (channel, external_id)
       );
+    `);
+
+    // ترقية آمنة لقاعدة البيانات الحالية لدعم قناة telegram
+    await this.pool.query(`
+      ALTER TABLE conversations DROP CONSTRAINT IF EXISTS conversations_channel_check;
+      ALTER TABLE conversations ADD CONSTRAINT conversations_channel_check
+        CHECK (channel IN ('whatsapp', 'web', 'telegram'));
     `);
 
     await this.pool.query(`

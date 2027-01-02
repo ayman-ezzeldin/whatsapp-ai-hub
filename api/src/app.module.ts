@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { KnowledgeModule } from './knowledge/knowledge.module';
 import { ChatModule } from './chat/chat.module';
 import { WhatsAppModule } from './whatsapp/whatsapp.module';
+import { TelegramModule } from './telegram/telegram.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { HealthController } from './health.controller';
 
@@ -16,6 +17,7 @@ import { HealthController } from './health.controller';
     KnowledgeModule,
     ChatModule,
     WhatsAppModule,
+    TelegramModule,
     AnalyticsModule,
   ],
   controllers: [HealthController],

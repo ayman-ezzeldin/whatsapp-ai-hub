@@ -7,7 +7,7 @@ import { io, type Socket } from "socket.io-client";
 
 type Conversation = {
   id: string;
-  channel: "whatsapp" | "web";
+  channel: "whatsapp" | "web" | "telegram";
   external_id: string;
   customer_name: string;
   mode: "AI_ACTIVE" | "HUMAN_HANDOFF";
@@ -38,7 +38,7 @@ export default function LiveInboxPage() {
   const [modeBusy, setModeBusy] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "whatsapp" | "web" | "handoff">("all");
+  const [filter, setFilter] = useState<"all" | "whatsapp" | "telegram" | "web" | "handoff">("all");
 
   const selectedIdRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -129,6 +129,7 @@ export default function LiveInboxPage() {
 
   const filteredConversations = conversations.filter((c) => {
     if (filter === "whatsapp" && c.channel !== "whatsapp") return false;
+    if (filter === "telegram" && c.channel !== "telegram") return false;
     if (filter === "web" && c.channel !== "web") return false;
     if (filter === "handoff" && c.mode !== "HUMAN_HANDOFF") return false;
 
@@ -280,13 +281,14 @@ export default function LiveInboxPage() {
             <div className="flex gap-1.5 flex-wrap">
               {[
                 { id: "all", label: "الكل" },
+                { id: "telegram", label: "TG" },
                 { id: "whatsapp", label: "WA" },
                 { id: "web", label: "WEB" },
                 { id: "handoff", label: "موظف" },
               ].map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => setFilter(tab.id as "all" | "whatsapp" | "web" | "handoff")}
+                  onClick={() => setFilter(tab.id as "all" | "whatsapp" | "telegram" | "web" | "handoff")}
                   className={`px-2.5 py-1 rounded-full text-[11px] border transition ${
                     filter === tab.id
                       ? "bg-sky-600 text-white border-sky-500"
@@ -334,7 +336,7 @@ export default function LiveInboxPage() {
                     <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-400">
                       <span className="truncate">{c.last_message_body || "—"}</span>
                       <span className="text-[10px] shrink-0 uppercase">
-                        {c.channel === "whatsapp" ? "WA" : "WEB"}
+                        {c.channel === "whatsapp" ? "WA" : c.channel === "telegram" ? "TG" : "WEB"}
                       </span>
                     </div>
                   </button>
