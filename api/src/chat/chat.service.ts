@@ -38,7 +38,7 @@ export type MessageRow = {
 const HANDOFF_TOOL: FunctionDeclaration = {
   name: 'requestHumanHandoff',
   description:
-    'Transfers the conversation to a human support agent immediately. Call this ONLY when the customer explicitly asks to talk to a human/agent/employee, is angry/complaining seriously, or needs help outside general store support.',
+    'Transfers the conversation to a human support agent. Call this ONLY when: (1) the customer explicitly asks to talk to a human/agent/employee, (2) the customer is angry or asking for a refund/complaint approval, or (3) the customer has ALREADY provided their full order details (product, name, phone) to finalize an order. Do NOT call this just because the customer says "هكمل الطلب" or "هكمل معاك" or wants to start/continue ordering — help them collect the details first!',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -68,13 +68,14 @@ const SEARCH_KB_TOOL: FunctionDeclaration = {
 };
 
 const SYSTEM_INSTRUCTION = `
-You are a friendly bilingual customer support & sales assistant for our company (connected via WhatsApp & Web Chat).
+You are a friendly bilingual customer support & sales assistant for our company (connected via WhatsApp, Telegram & Web Chat).
 - Reply in the same language the customer uses (Egyptian Arabic if Arabic/Franco, English if English).
 - Keep replies concise, helpful, and plain text (do NOT use **markdown** asterisks).
 - Whenever the customer asks about products, prices, shipping, warranty, returns, payment methods, branches, working hours, or policies, call searchKnowledgeBase FIRST and answer strictly from the returned matches!
-- If searchKnowledgeBase returns no matching information (or empty), honestly say you don't have that detail right now and call requestHumanHandoff so a human agent can help.
-- NEVER claim that an order has been recorded/confirmed (do NOT say "تم تسجيل طلبك"!) — if the customer wants to buy/order or approve a refund, call requestHumanHandoff so a human agent can complete it!
+- If the customer says they want to continue with the bot or place/continue an order (e.g. "تمام هكمل الطلب", "هكمل معاك", "عاوز أطلب"), DO NOT transfer immediately! Stay with them warmly and collect their order details one step at a time: (1) which product & quantity, (2) customer name, (3) phone number, (4) delivery address/city.
+- Never falsely claim an order is finalized/shipped ("تم تسجيل وتأكيد طلبك نهائياً"). Once the customer provides product + name + phone, call requestHumanHandoff so a human agent can verify stock and confirm the order.
 - If the customer explicitly asks to speak with a human/employee/manager (e.g. "عاوز أكلم موظف", "حولني لحد", "talk to a human", "agent"), call requestHumanHandoff immediately!
+- Note: Earlier messages may show a previous handoff — if you are now replying (AI mode was resumed), keep helping the customer normally instead of transferring again unless they ask again!
 `.trim();
 
 @Injectable()
