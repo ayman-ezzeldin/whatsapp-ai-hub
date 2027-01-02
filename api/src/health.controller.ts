@@ -18,7 +18,7 @@ export class HealthController {
     return {
       status: 'ok',
       service: 'whatsapp-ai-hub-api',
-      step: 5,
+      step: 6,
       dbConnected: res.rows[0]?.ok === 1,
       redisConnected,
       whatsappConfigured: this.whatsapp.isConfigured(),
