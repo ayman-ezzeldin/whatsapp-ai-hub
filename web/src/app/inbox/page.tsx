@@ -21,6 +21,7 @@ type Message = {
   conversation_id: string;
   sender: "customer" | "ai" | "agent" | "system";
   body: string;
+  media_type?: string;
   created_at: string;
 };
 
@@ -224,9 +225,15 @@ export default function LiveInboxPage() {
         </div>
         <div className="flex items-center gap-2">
           <Link
+            href="/knowledge"
+            className="h-8 inline-flex items-center rounded-lg border border-violet-400/35 bg-violet-500/10 hover:bg-violet-500/20 px-3 text-xs text-violet-200 transition"
+          >
+            📚 قاعدة المعرفة (RAG)
+          </Link>
+          <Link
             href="/chat"
             target="_blank"
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 hover:border-sky-400"
+            className="h-8 inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 px-3 text-xs text-slate-200 hover:border-sky-400 transition"
           >
             فتح شات العميل ↗
           </Link>
@@ -412,7 +419,9 @@ export default function LiveInboxPage() {
                       >
                         <div className="text-[10px] opacity-80 mb-1">
                           {m.sender === "customer"
-                            ? "العميل"
+                            ? m.media_type === "audio"
+                              ? "🎤 العميل (رسالة صوتية)"
+                              : "العميل"
                             : m.sender === "agent"
                             ? "👤 رد الموظف"
                             : "🤖 رد الـ AI"}

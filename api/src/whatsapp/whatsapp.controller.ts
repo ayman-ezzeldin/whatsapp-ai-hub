@@ -11,6 +11,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { WhatsAppService } from './whatsapp.service';
+import { VoiceService } from './voice.service';
 import { RedisService } from '../redis/redis.service';
 import { ChatService } from '../chat/chat.service';
 
@@ -26,6 +27,7 @@ type MetaWebhookPayload = {
           from?: string;
           type?: string;
           text?: { body?: string };
+          audio?: { id?: string; mime_type?: string };
         }>;
       };
     }>;
@@ -36,6 +38,7 @@ type MetaWebhookPayload = {
 export class WhatsAppController {
   constructor(
     @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService,
+    @Inject(VoiceService) private readonly voice: VoiceService,
     @Inject(RedisService) private readonly redis: RedisService,
     @Inject(ChatService) private readonly chat: ChatService
   ) {}
@@ -93,15 +96,28 @@ export class WhatsAppController {
             continue;
           }
 
+          const contact = contacts.find((c) => c.wa_id === from);
+          const customerName = contact?.profile?.name ?? from;
+
+          let messageText: string | null = null;
+          let mediaType = 'text';
+
           if (msg.type === 'text' && msg.text?.body) {
-            const contact = contacts.find((c) => c.wa_id === from);
-            const customerName = contact?.profile?.name ?? from;
+            messageText = msg.text.body;
+          } else if (msg.type === 'audio' && msg.audio?.id) {
+            mediaType = 'audio';
+            const transcript = await this.voice.transcribeWhatsAppAudio(msg.audio.id);
+            messageText = transcript ?? '[رسالة صوتية — لم يتم تفعيل GROQ_API_KEY لتحويلها لنص]';
+          }
+
+          if (messageText) {
             try {
               const result = await this.chat.handleIncomingCustomerMessage({
                 channel: 'whatsapp',
                 externalId: from,
                 customerName,
-                body: msg.text.body,
+                body: messageText,
+                mediaType,
                 externalMessageId: msgId,
               });
 

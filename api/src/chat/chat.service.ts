@@ -3,6 +3,7 @@ import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from '@goog
 import { DbService } from '../db/db.service';
 import { EventsGateway } from './events.gateway';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
+import { KnowledgeService } from '../knowledge/knowledge.service';
 
 export type Channel = 'whatsapp' | 'web';
 export type ConversationMode = 'AI_ACTIVE' | 'HUMAN_HANDOFF';
@@ -48,13 +49,30 @@ const HANDOFF_TOOL: FunctionDeclaration = {
   },
 };
 
+const SEARCH_KB_TOOL: FunctionDeclaration = {
+  name: 'searchKnowledgeBase',
+  description:
+    'Searches the company knowledge base (products, prices, shipping, warranty, returns, payment methods, branches, working hours, FAQs) using semantic pgvector RAG. Always call this before answering any factual company or product question.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      query: {
+        type: Type.STRING,
+        description: 'The customer question in Arabic or English',
+      },
+    },
+    required: ['query'],
+  },
+};
+
 const SYSTEM_INSTRUCTION = `
 You are a friendly bilingual customer support & sales assistant for our company (connected via WhatsApp & Web Chat).
 - Reply in the same language the customer uses (Egyptian Arabic if Arabic/Franco, English if English).
 - Keep replies concise, helpful, and plain text (do NOT use **markdown** asterisks).
-- Right now you do NOT have live inventory or order-creation tools connected yet.
-- NEVER claim that an order has been recorded/confirmed (do NOT say "تم تسجيل طلبك" or invent stock availability or prices!).
-- If the customer wants to buy/order a product, verify stock, check prices, approve refunds, or talk to a human/employee/manager (e.g. "عاوز أكلم موظف", "حولني لحد", "talk to a human", "agent"), collect their request briefly and call requestHumanHandoff immediately so a human agent can verify availability and complete it!
+- Whenever the customer asks about products, prices, shipping, warranty, returns, payment methods, branches, working hours, or policies, call searchKnowledgeBase FIRST and answer strictly from the returned matches!
+- If searchKnowledgeBase returns no matching information (or empty), honestly say you don't have that detail right now and call requestHumanHandoff so a human agent can help.
+- NEVER claim that an order has been recorded/confirmed (do NOT say "تم تسجيل طلبك"!) — if the customer wants to buy/order or approve a refund, call requestHumanHandoff so a human agent can complete it!
+- If the customer explicitly asks to speak with a human/employee/manager (e.g. "عاوز أكلم موظف", "حولني لحد", "talk to a human", "agent"), call requestHumanHandoff immediately!
 `.trim();
 
 @Injectable()
@@ -64,7 +82,8 @@ export class ChatService {
   constructor(
     @Inject(DbService) private readonly db: DbService,
     @Inject(EventsGateway) private readonly events: EventsGateway,
-    @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService
+    @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService,
+    @Inject(KnowledgeService) private readonly knowledge: KnowledgeService
   ) {}
 
   private getAiClient(): GoogleGenAI | null {
@@ -304,7 +323,7 @@ export class ChatService {
       contents,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
-        tools: [{ functionDeclarations: [HANDOFF_TOOL] }],
+        tools: [{ functionDeclarations: [SEARCH_KB_TOOL, HANDOFF_TOOL] }],
       },
     });
     const latencyMs = Date.now() - startTime;
@@ -322,6 +341,38 @@ export class ChatService {
     );
 
     const call = response.functionCalls?.[0];
+    if (call?.name === 'searchKnowledgeBase') {
+      const query = String(call.args?.query ?? '');
+      const kbResult = await this.knowledge.search(query, 2);
+      const modelContent = response.candidates?.[0]?.content;
+      const followContents: Content[] = [
+        ...contents,
+        ...(modelContent ? [modelContent] : []),
+        {
+          role: 'user',
+          parts: [
+            {
+              functionResponse: {
+                name: 'searchKnowledgeBase',
+                response: { result: kbResult },
+              },
+            },
+          ],
+        },
+      ];
+
+      const finalRes = await ai.models.generateContent({
+        model: this.model,
+        contents: followContents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+        },
+      });
+      const finalText = (finalRes.text ?? '').trim();
+      if (!finalText) return null;
+      return this.insertMessage(conv.id, 'ai', finalText);
+    }
+
     if (call?.name === 'requestHumanHandoff') {
       const reason = String(call.args?.reason ?? 'Customer requested human agent');
       await this.setConversationMode(
