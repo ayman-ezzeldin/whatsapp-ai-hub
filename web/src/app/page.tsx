@@ -108,6 +108,24 @@ export default function HomePage() {
             📥 فتح Live Inbox (للموظف)
           </Link>
           <Link
+            href="/orders"
+            className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 hover:bg-emerald-500/25 px-5 py-2.5 text-sm font-semibold text-emerald-200 transition"
+          >
+            📦 الطلبات (/orders)
+          </Link>
+          <Link
+            href="/analytics"
+            className="rounded-xl border border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/20 px-5 py-2.5 text-sm font-semibold text-sky-200 transition"
+          >
+            📊 الإحصائيات
+          </Link>
+          <Link
+            href="/knowledge"
+            className="rounded-xl border border-violet-400/35 bg-violet-500/10 hover:bg-violet-500/20 px-5 py-2.5 text-sm font-semibold text-violet-200 transition"
+          >
+            📚 قاعدة المعرفة
+          </Link>
+          <Link
             href="/chat"
             className="rounded-xl border border-slate-700 bg-slate-800 hover:border-emerald-400/60 px-5 py-2.5 text-sm font-semibold text-slate-100 transition"
           >

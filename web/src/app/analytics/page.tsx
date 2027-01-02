@@ -104,6 +104,12 @@ export default function AnalyticsPage() {
         </div>
         <div className="flex items-center gap-2">
           <Link
+            href="/orders"
+            className="h-8 inline-flex items-center rounded-lg border border-emerald-400/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 text-xs text-emerald-200 transition"
+          >
+            📦 الطلبات
+          </Link>
+          <Link
             href="/knowledge"
             className="h-8 inline-flex items-center rounded-lg border border-violet-400/35 bg-violet-500/10 hover:bg-violet-500/20 px-3 text-xs text-violet-200 transition"
           >
