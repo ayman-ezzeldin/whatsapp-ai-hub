@@ -1,10 +1,11 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from '@google/genai';
 import { DbService } from '../db/db.service';
 import { EventsGateway } from './events.gateway';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
-import { TelegramService } from '../telegram/telegram.service';
 import { KnowledgeService } from '../knowledge/knowledge.service';
+import type { TelegramService } from '../telegram/telegram.service';
 
 export type Channel = 'whatsapp' | 'web' | 'telegram';
 export type ConversationMode = 'AI_ACTIVE' | 'HUMAN_HANDOFF';
@@ -84,8 +85,8 @@ export class ChatService {
     @Inject(DbService) private readonly db: DbService,
     @Inject(EventsGateway) private readonly events: EventsGateway,
     @Inject(WhatsAppService) private readonly whatsapp: WhatsAppService,
-    @Inject(TelegramService) private readonly telegram: TelegramService,
-    @Inject(KnowledgeService) private readonly knowledge: KnowledgeService
+    @Inject(KnowledgeService) private readonly knowledge: KnowledgeService,
+    @Inject(ModuleRef) private readonly moduleRef: ModuleRef
   ) {}
 
   private getAiClient(): GoogleGenAI | null {
@@ -264,7 +265,9 @@ export class ChatService {
     if (conv.channel === 'whatsapp') {
       await this.whatsapp.sendTextMessage(conv.external_id, body.trim());
     } else if (conv.channel === 'telegram') {
-      await this.telegram.sendMessage(conv.external_id, body.trim());
+      const { TelegramService: TgService } = await import('../telegram/telegram.service');
+      const tg = this.moduleRef.get<TelegramService>(TgService, { strict: false });
+      await tg?.sendMessage(conv.external_id, body.trim());
     }
 
     return { message };
